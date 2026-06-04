@@ -4,6 +4,20 @@ on:
   schedule:
     - cron: "0 * * * *"
   workflow_dispatch:
+    inputs:
+      send_test:
+        description: "Send a Telegram test message instead of running the crawler"
+        required: false
+        type: boolean
+        default: false
+      test_message:
+        description: "Telegram test message"
+        required: false
+        type: string
+        default: "알뜰폰 알림 테스트"
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 permissions:
   contents: read
@@ -23,6 +37,7 @@ jobs:
           python-version: "3.11"
 
       - name: Restore state
+        if: ${{ !inputs.send_test }}
         uses: actions/cache/restore@v4
         with:
           path: .cache
@@ -31,16 +46,30 @@ jobs:
             mvno-alert-state-
 
       - name: Install
+        if: ${{ !inputs.send_test }}
         run: python -m pip install -e .
 
+      - name: Send test Telegram message
+        if: ${{ inputs.send_test }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEST_MESSAGE: ${{ inputs.test_message }}
+        run: |
+          curl --fail --silent --show-error \
+            -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${TEST_MESSAGE}"
+
       - name: Run alert
+        if: ${{ !inputs.send_test }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python -m mvno_alert run --state .cache/mvno-alert-state.json --config config/rules.yml
 
       - name: Save state
-        if: success()
+        if: ${{ success() && !inputs.send_test }}
         uses: actions/cache/save@v4
         with:
           path: .cache
