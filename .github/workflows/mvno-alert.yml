@@ -1,0 +1,47 @@
+name: MVNO Alert
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Restore state
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: mvno-alert-state-${{ github.run_id }}
+          restore-keys: |
+            mvno-alert-state-
+
+      - name: Install
+        run: python -m pip install -e .
+
+      - name: Run alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -m mvno_alert run --state .cache/mvno-alert-state.json --config config/rules.yml
+
+      - name: Save state
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: mvno-alert-state-${{ github.run_id }}
