@@ -20,6 +20,12 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--state", required=True, help="Path to JSON state file")
     run_parser.add_argument("--config", required=True, help="Path to rules.yml")
     run_parser.add_argument("--dry-run", action="store_true", help="Print messages without sending Telegram alerts")
+    run_parser.add_argument("--max-alerts", type=int, default=0, help="Stop after sending this many alerts; 0 means no limit")
+    run_parser.add_argument(
+        "--alert-existing",
+        action="store_true",
+        help="Evaluate current list posts even if they were already seen; useful for a one-time manual live alert test",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "run":
@@ -29,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
 
 def run(args: argparse.Namespace) -> int:
     dry_run = args.dry_run or os.environ.get("DRY_RUN", "").lower() in {"1", "true", "yes", "on"}
+    alert_existing = args.alert_existing or os.environ.get("ALERT_EXISTING", "").lower() in {"1", "true", "yes", "on"}
+    max_alerts = max(0, int(args.max_alerts))
     rules = load_rules(args.config)
     state, first_run = load_state(args.state)
     client = DcinsideClient(rules)
@@ -38,7 +46,7 @@ def run(args: argparse.Namespace) -> int:
     if not posts:
         raise RuntimeError("No posts were parsed from DCInside list pages")
 
-    if first_run and not dry_run:
+    if first_run and not dry_run and not alert_existing:
         for post in posts:
             state.seen_ids.add(post.post_id)
         state.touch()
@@ -46,7 +54,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"Bootstrap complete: recorded {len(posts)} existing posts without alerts.")
         return 0
 
-    if first_run and dry_run:
+    if alert_existing:
+        print("Alert existing mode: evaluating current list posts.")
+        new_posts = posts
+    elif first_run and dry_run:
         print("Dry run first run: evaluating existing posts without saving state.")
         new_posts = posts
     else:
@@ -85,6 +96,10 @@ def run(args: argparse.Namespace) -> int:
                 telegram.send_message(message)
             state.notified_ids.add(post.post_id)
             alerted += 1
+            if max_alerts and alerted >= max_alerts:
+                print(f"Max alerts reached: {max_alerts}")
+                state.seen_ids.add(post.post_id)
+                break
         else:
             skipped += 1
 

@@ -15,6 +15,16 @@ on:
         required: false
         type: string
         default: "알뜰폰 알림 테스트"
+      alert_existing:
+        description: "Run the real crawler and alert matching current posts"
+        required: false
+        type: boolean
+        default: false
+      max_alerts:
+        description: "Maximum real alerts to send when alert_existing is checked"
+        required: false
+        type: string
+        default: "1"
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -66,7 +76,12 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python -m mvno_alert run --state .cache/mvno-alert-state.json --config config/rules.yml
+        run: |
+          args=""
+          if [ "${{ inputs.alert_existing }}" = "true" ]; then
+            args="--alert-existing --max-alerts ${{ inputs.max_alerts }}"
+          fi
+          python -m mvno_alert run --state .cache/mvno-alert-state.json --config config/rules.yml ${args}
 
       - name: Save state
         if: ${{ success() && !inputs.send_test }}
