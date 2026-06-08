@@ -1,79 +1,15 @@
-gallery_id: mvnogallery
-pages: 2
-user_agent: "Mozilla/5.0 (compatible; mvno-alert/0.1; +https://github.com)"
+user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
 request_timeout_seconds: 15
-score_threshold: 10
+max_posts_per_source: 40
+max_alerts_per_run: 10
 
-price_aliases:
-  "253": 25300
-  "198": 19800
-  "2970": 2970
+sources:
+  - id: fmkorea_hotdeal
+    name: "펨코 핫딜"
+    type: fmkorea_hotdeal
+    list_url: "https://www.fmkorea.com/index.php?mid=hotdeal&search_target=title&search_keyword=%EC%95%8C%EB%9C%B0%ED%8F%B0&listStyle=webzine"
 
-candidate_title_keywords:
-  - 대란
-  - 평생
-  - 요금제
-  - 데이터
-  - 무제한
-  - 기본제공
-  - 좌표
-  - 링크
-  - 떴
-  - 떳
-  - 신청
-  - 개통
-  - 253
-  - 198
-  - 2970
-
-positive_keywords:
-  대란: 4
-  평생: 4
-  좌표: 3
-  링크: 2
-  신청: 2
-  떴: 3
-  떳: 3
-  가입: 2
-  개통: 2
-  무제한: 2
-  기본제공: 2
-  데이터: 1
-  전화: 1
-  통화: 1
-  문자: 1
-  밀리의 서재: 1
-  밀리: 1
-  5g: 1
-  lte: 1
-
-negative_keywords:
-  질문: -5
-  만약: -4
-  안나오나: -4
-  부럽: -3
-  버릴까: -4
-  궁금: -3
-  어때: -5
-  있나요: -4
-  뭐 나온: -4
-  왜탐: -3
-  착각: -3
-  부모님: -2
-  어디감: -2
-  뭐가: -2
-  이득: -1
-  가짜: -3
-  ㅋㅋ: -2
-  탐?: -2
-
-required_plan_terms:
-  - 데이터
-  - 전화
-  - 통화
-  - 문자
-  - 무제한
-  - 기본제공
-  - gb
-  - 기가
-  - mbps
+  - id: fingpu_mvno
+    name: "핑프 알뜰폰"
+    type: fingpu_mvno
+    list_url: "https://www.fingpu.com/bbs/board.php?bo_table=mvno"

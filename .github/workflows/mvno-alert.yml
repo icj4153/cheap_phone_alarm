@@ -2,7 +2,7 @@ name: MVNO Alert
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       send_test:
@@ -16,15 +16,15 @@ on:
         type: string
         default: "알뜰폰 알림 테스트"
       alert_existing:
-        description: "Run the real crawler and alert matching current posts"
+        description: "Run the real crawler and alert current posts; manual test only"
         required: false
         type: boolean
         default: false
       max_alerts:
-        description: "Maximum real alerts to send when alert_existing is checked"
+        description: "Maximum real alerts to send"
         required: false
         type: string
-        default: "1"
+        default: "10"
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -76,10 +76,12 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_EXISTING_INPUT: ${{ inputs.alert_existing || 'false' }}
+          MAX_ALERTS_INPUT: ${{ inputs.max_alerts || '10' }}
         run: |
-          args=""
-          if [ "${{ inputs.alert_existing }}" = "true" ]; then
-            args="--alert-existing --max-alerts ${{ inputs.max_alerts }}"
+          args="--max-alerts ${MAX_ALERTS_INPUT:-10}"
+          if [ "${ALERT_EXISTING_INPUT}" = "true" ]; then
+            args="--alert-existing --max-alerts ${MAX_ALERTS_INPUT:-10}"
           fi
           python -m mvno_alert run --state .cache/mvno-alert-state.json --config config/rules.yml ${args}
 

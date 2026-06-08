@@ -5,39 +5,35 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class PostSummary:
+    source_id: str
+    source_name: str
     post_id: str
-    subject: str
     title: str
     url: str
-    author: str | None = None
     created_at: str | None = None
+    author: str | None = None
     views: int | None = None
     recommend: int | None = None
     reply_count: int = 0
+    meta: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def key(self) -> str:
+        return f"{self.source_id}:{self.post_id}"
 
 
 @dataclass(frozen=True)
 class PostDetail:
-    post_id: str | None
-    title: str
+    summary: PostSummary
     body: str
-    url: str
-    created_at: str | None = None
+    external_url: str | None = None
+    meta: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
-class PriceSignal:
-    raw: str
-    amount_krw: int
-
-
-@dataclass(frozen=True)
-class ScoreResult:
-    score: int
-    should_alert: bool
-    has_price: bool
-    has_plan_terms: bool
-    prices: list[PriceSignal] = field(default_factory=list)
-    positive_hits: list[str] = field(default_factory=list)
-    negative_hits: list[str] = field(default_factory=list)
-    evidence: list[str] = field(default_factory=list)
+class PlanFacts:
+    prices: list[str] = field(default_factory=list)
+    data: list[str] = field(default_factory=list)
+    calls: list[str] = field(default_factory=list)
+    texts: list[str] = field(default_factory=list)
+    periods: list[str] = field(default_factory=list)

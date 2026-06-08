@@ -1,145 +1,214 @@
 from __future__ import annotations
 
-import json
 import re
 from html import unescape
-from urllib.parse import urljoin, urlparse, parse_qs
+from urllib.parse import parse_qs, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from .config import SourceConfig
 from .models import PostDetail, PostSummary
 
-BASE_URL = "https://gall.dcinside.com"
+FMKOREA_BASE = "https://www.fmkorea.com"
+FINGPU_BASE = "https://www.fingpu.com"
 
 
-def parse_list(html: str, gallery_id: str) -> list[PostSummary]:
+def parse_list(html: str, source: SourceConfig, limit: int) -> list[PostSummary]:
+    if source.type == "fmkorea_hotdeal":
+        return parse_fmkorea_hotdeal_list(html, source, limit)
+    if source.type == "fingpu_mvno":
+        return parse_fingpu_mvno_list(html, source, limit)
+    raise ValueError(f"unknown source type: {source.type}")
+
+
+def parse_detail(html: str, summary: PostSummary) -> PostDetail:
+    if summary.source_id == "fmkorea_hotdeal":
+        return parse_fmkorea_hotdeal_detail(html, summary)
+    if summary.source_id == "fingpu_mvno":
+        return parse_fingpu_mvno_detail(html, summary)
+    return PostDetail(summary=summary, body=_meta_description(BeautifulSoup(html, "html.parser")))
+
+
+def parse_fmkorea_hotdeal_list(html: str, source: SourceConfig, limit: int) -> list[PostSummary]:
     soup = BeautifulSoup(html, "html.parser")
     posts: list[PostSummary] = []
+    seen: set[str] = set()
 
-    for row in soup.select("tr.us-post[data-no]"):
-        post_id = (row.get("data-no") or "").strip()
-        if not post_id.isdigit():
-            continue
-
-        subject = _clean_text(_node_text(row.select_one("td.gall_subject")))
-        data_type = row.get("data-type") or ""
-        if "notice" in data_type or subject == "공지":
-            continue
-
-        title_link = _find_title_link(row)
-        if title_link is None:
+    for item in soup.select("li.li"):
+        title_link = item.select_one("h3.title a[href]")
+        title_node = item.select_one("h3.title .ellipsis-target")
+        if title_link is None or title_node is None:
             continue
 
         href = title_link.get("href") or ""
-        url = urljoin(BASE_URL, href)
-        title = _clean_text(title_link.get_text(" ", strip=True))
-        if not title:
+        post_id = _fmkorea_post_id(href)
+        if not post_id or post_id in seen:
             continue
 
+        title = _clean_text(title_node.get_text(" ", strip=True))
+        if "알뜰폰" not in title:
+            continue
+
+        meta = _fmkorea_hotdeal_meta(item)
+        seen.add(post_id)
         posts.append(
             PostSummary(
+                source_id=source.id,
+                source_name=source.name,
                 post_id=post_id,
-                subject=subject,
                 title=title,
-                url=url,
-                author=(row.select_one("td.gall_writer") or {}).get("data-nick"),
-                created_at=_date_value(row.select_one("td.gall_date")),
-                views=_parse_int(_node_text(row.select_one("td.gall_count"))),
-                recommend=_parse_int(_node_text(row.select_one("td.gall_recommend"))),
-                reply_count=_parse_int(_node_text(row.select_one(".reply_num"))) or 0,
+                url=urljoin(FMKOREA_BASE, href),
+                created_at=_clean_text(_node_text(item.select_one(".regdate"))) or None,
+                author=_author_text(item),
+                recommend=_parse_int(_node_text(item.select_one(".pc_voted_count .count"))),
+                reply_count=_parse_int(_node_text(item.select_one(".comment_count"))) or 0,
+                meta=meta,
             )
         )
+        if len(posts) >= limit:
+            break
 
     return posts
 
 
-def parse_detail(html: str, url: str = "") -> PostDetail:
+def parse_fingpu_mvno_list(html: str, source: SourceConfig, limit: int) -> list[PostSummary]:
     soup = BeautifulSoup(html, "html.parser")
-    title = _detail_title(soup)
-    body = _write_div_body(soup) or _json_ld_body(soup) or _meta_description(soup)
+    posts: list[PostSummary] = []
+
+    for row in soup.select("#bo_list tbody tr"):
+        if "bo_notice" in row.get("class", []):
+            continue
+
+        link = row.select_one("td.td_subject a[href]")
+        if link is None:
+            continue
+
+        href = link.get("href") or ""
+        post_id = _query_value(href, "wr_id")
+        if not post_id:
+            continue
+
+        posts.append(
+            PostSummary(
+                source_id=source.id,
+                source_name=source.name,
+                post_id=post_id,
+                title=_clean_text(link.get_text(" ", strip=True)),
+                url=urljoin(FINGPU_BASE, href),
+                created_at=_clean_text(_node_text(row.select_one("td.d_date"))) or None,
+                author=_clean_text(_node_text(row.select_one("td.d_name"))) or None,
+                views=_parse_int(_node_text(row.select_one("td.d_view"))),
+                recommend=_parse_int(_node_text(row.select_one("td.d_good"))),
+                meta={},
+            )
+        )
+        if len(posts) >= limit:
+            break
+
+    return posts
+
+
+def parse_fmkorea_hotdeal_detail(html: str, summary: PostSummary) -> PostDetail:
+    soup = BeautifulSoup(html, "html.parser")
+    body_node = soup.select_one(".rd_body article .xe_content")
+    meta = dict(summary.meta)
+    meta.update(_fmkorea_detail_table(soup))
+    body = _clean_text(body_node.get_text(" ", strip=True) if body_node else _meta_description(soup))
+    external_link = soup.select_one(".hotdeal_url[href]")
     return PostDetail(
-        post_id=_post_id_from_url(url),
-        title=title,
-        body=_clean_text(body),
-        url=url,
-        created_at=_date_value(soup.select_one(".gall_date")),
+        summary=summary,
+        body=body,
+        external_url=str(external_link.get("href")) if external_link else None,
+        meta=meta,
     )
 
 
-def _find_title_link(row) -> object | None:
-    for link in row.select("td.gall_tit a[href]"):
-        href = link.get("href") or ""
-        if "/board/view/" in href:
-            return link
-    return None
+def parse_fingpu_mvno_detail(html: str, summary: PostSummary) -> PostDetail:
+    soup = BeautifulSoup(html, "html.parser")
+    body_node = soup.select_one("#bo_v_con")
+    pros = _clean_text(_node_text(soup.select_one(".speech-bubble.pros")))
+    cons = _clean_text(_node_text(soup.select_one(".speech-bubble.cons")))
+    meta = dict(summary.meta)
+    if pros:
+        meta["장점"] = _strip_label(pros, "장점")
+    if cons:
+        meta["단점"] = _strip_label(cons, "단점")
+
+    external_link = None
+    for link in soup.select("#bo_v_con a[href]"):
+        href = str(link.get("href") or "")
+        if href.startswith("http") and "fingpu.com" not in href:
+            external_link = href
+            break
+
+    return PostDetail(
+        summary=summary,
+        body=_clean_text(body_node.get_text(" ", strip=True) if body_node else _meta_description(soup)),
+        external_url=external_link,
+        meta=meta,
+    )
 
 
-def _detail_title(soup: BeautifulSoup) -> str:
-    head = _node_text(soup.select_one(".title_headtext"))
-    subject = _node_text(soup.select_one(".title_subject"))
-    title = " ".join(part for part in [head, subject] if part)
-    if title:
-        return _clean_text(title)
-
-    page_title = _node_text(soup.select_one("title"))
-    return _clean_text(page_title.split(" - ")[0]) if page_title else ""
-
-
-def _write_div_body(soup: BeautifulSoup) -> str:
-    write_div = soup.select_one(".write_div")
-    if write_div is None:
-        return ""
-    return write_div.get_text("\n", strip=True)
+def _fmkorea_hotdeal_meta(item) -> dict[str, str]:
+    meta: dict[str, str] = {}
+    info = _clean_text(_node_text(item.select_one(".hotdeal_info")))
+    for label in ["쇼핑몰", "가격", "배송"]:
+        match = re.search(rf"{label}:\s*([^/]+)", info)
+        if match:
+            meta[label] = _clean_text(match.group(1))
+    return meta
 
 
-def _json_ld_body(soup: BeautifulSoup) -> str:
-    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
-        raw = script.string or script.get_text()
-        if not raw.strip():
-            continue
-        try:
-            data = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(data, dict) and data.get("articleBody"):
-            return str(data["articleBody"])
-    return ""
+def _fmkorea_detail_table(soup: BeautifulSoup) -> dict[str, str]:
+    meta: dict[str, str] = {}
+    for row in soup.select("table.hotdeal_table tr"):
+        key = _clean_text(_node_text(row.select_one("th")))
+        value = _clean_text(_node_text(row.select_one("td")))
+        if key and value:
+            meta[key] = value
+    return meta
+
+
+def _fmkorea_post_id(href: str) -> str | None:
+    query_id = _query_value(href, "document_srl")
+    if query_id:
+        return query_id
+    path = urlparse(href).path.strip("/")
+    return path if path.isdigit() else None
+
+
+def _query_value(url: str, key: str) -> str | None:
+    values = parse_qs(urlparse(unescape(url)).query).get(key)
+    return values[0] if values else None
+
+
+def _author_text(item) -> str | None:
+    text = _clean_text(_node_text(item.select_one(".author")))
+    return text.lstrip("/ ").strip() or None
 
 
 def _meta_description(soup: BeautifulSoup) -> str:
     node = soup.select_one('meta[property="og:description"]') or soup.select_one('meta[name="description"]')
-    if node is None:
-        return ""
-    return str(node.get("content") or "")
-
-
-def _date_value(node) -> str | None:
-    if node is None:
-        return None
-    title = node.get("title") if hasattr(node, "get") else None
-    return _clean_text(title or _node_text(node)) or None
+    return str(node.get("content") or "") if node else ""
 
 
 def _node_text(node) -> str:
-    if node is None:
-        return ""
-    return node.get_text(" ", strip=True)
+    return node.get_text(" ", strip=True) if node else ""
 
 
 def _parse_int(value: str) -> int | None:
-    digits = re.sub(r"[^0-9]", "", value or "")
-    return int(digits) if digits else None
-
-
-def _post_id_from_url(url: str) -> str | None:
-    if not url:
+    digits = re.sub(r"[^0-9-]", "", value or "")
+    if not digits or digits == "-":
         return None
-    query = parse_qs(urlparse(url).query)
-    value = query.get("no")
-    return value[0] if value else None
+    return int(digits)
 
 
 def _clean_text(value: str | None) -> str:
     if not value:
         return ""
     return re.sub(r"\s+", " ", unescape(value)).strip()
+
+
+def _strip_label(value: str, label: str) -> str:
+    cleaned = re.sub(r"^[^\w가-힣]+", "", value).strip()
+    return re.sub(rf"^{re.escape(label)}\s*:\s*", "", cleaned).strip()

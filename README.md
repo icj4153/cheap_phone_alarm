@@ -1,6 +1,12 @@
-# 알뜰폰 레전드 요금제 텔레그램 알림 봇
+# 알뜰폰 새 글 텔레그램 알림 봇
 
-DCInside 알뜰폰 갤러리의 새 글을 주기적으로 확인하고, 가격/데이터/평생 조건이 강한 후보만 텔레그램으로 알립니다.
+펨코 핫딜의 `알뜰폰` 제목 검색 결과와 핑프 알뜰폰 게시판을 30분마다 확인하고, 새 글이 생기면 요금제 정보를 요약해 텔레그램으로 보냅니다.
+
+## 감시 대상
+
+- 펨코 핫딜: https://www.fmkorea.com/hotdeal
+- 펨코 핫딜 `알뜰폰` 제목 검색
+- 핑프 알뜰폰 게시판: https://www.fingpu.com/bbs/board.php?bo_table=mvno
 
 ## 로컬 실행
 
@@ -9,8 +15,11 @@ python -m pip install -e ".[dev]"
 DRY_RUN=true python -m mvno_alert run --state .cache/mvno-alert-state.json --config config/rules.yml
 ```
 
-`DRY_RUN=true`이면 텔레그램으로 보내지 않고 콘솔에 미리보기를 출력합니다.
-dry-run 첫 실행은 기존 글도 평가하지만 상태 파일을 저장하지 않습니다.
+첫 실행은 기존 글을 상태 파일에 기록만 하고 알림을 보내지 않습니다. 현재 목록으로 실제 메시지 모양을 보고 싶으면 `--alert-existing --dry-run`을 붙입니다.
+
+```bash
+DRY_RUN=true python -m mvno_alert run --state .cache/mvno-alert-state.json --config config/rules.yml --alert-existing --max-alerts 2
+```
 
 ## GitHub Actions 설정
 
@@ -19,6 +28,6 @@ dry-run 첫 실행은 기존 글도 평가하지만 상태 파일을 저장하�
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID`
 
-워크플로는 매시간 17분쯤 실행되며 첫 실행에서는 기존 글을 기록만 하고 알림을 보내지 않습니다.
-즉시 전송 테스트를 하려면 Actions의 `MVNO Alert` 워크플로를 수동 실행하면서 `send_test`를 체크합니다.
-실제 크롤링 알림을 바로 테스트하려면 `alert_existing`을 체크합니다. 기본값으로 현재 후보 중 최대 1건만 보냅니다.
+워크플로는 매시간 7분과 37분에 실행됩니다. 기존 글은 알림하지 않고, 각 실행 이후 새로 등장한 글만 알림합니다.
+
+펨코가 일시적으로 보안 페이지나 `430` 응답을 반환하면 해당 실행에서는 펨코만 건너뛰고, 핑프 알뜰폰 게시판은 계속 확인합니다. 실패한 소스는 다음 실행에서 다시 시도합니다.
